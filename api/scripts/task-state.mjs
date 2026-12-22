@@ -56,7 +56,7 @@ for (const p of prefixes) {
   if (data.state === state) { console.log(`${p}: already ${state}, skipped`); continue }
   const next = { ...data, state, updatedAt: new Date().toISOString() } // key order is kept: equal content must be equal text
   if (state !== 'open') next.followUpOn = null // only an open task carries a follow-up date (src/domain/records.ts)
-  plan.push({ p, id: r.id, from: data.state, text: String(data.text).slice(0, 50), version: r.server_version, json: JSON.stringify(next) })
+  plan.push({ p, id: r.id, from: data.state, text: String(data.text).replace(/\s+/g, ' ').slice(0, 50), version: r.server_version, json: JSON.stringify(next) })
 }
 
 console.log(`account head ${head}; ${where.slice(2)}; ${plan.length} change(s):`)

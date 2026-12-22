@@ -5,11 +5,14 @@
 // Who may write what: the harness creates a Task and may grow its sources (`attach`); everything else it says about an
 // existing Task is a proposal (`TaskProposal`) that only the owner's confirmation applies. **The model never overwrites
 // owner text** — `by` records who wrote `text` last, and an owner edit (`editedAt`) puts the Task into the next run.
-import { isIsoDate, isWellFormed } from './clean'
-import { addDays, localDay, oneLine, type Result } from './harness'
+import { cleanBody, isIsoDate, isWellFormed } from './clean'
+import { addDays, localDay, oneLine, sliceChars, type Result } from './harness'
 import { uuid5 } from './uuid5'
 
-export const TASK_TEXT_MAX_CHARS = 200
+/** Text the owner writes on a Task: several lines, up to this many characters (INPUT-TYPES T1). */
+export const TASK_TEXT_MAX_CHARS = 1000
+/** Text the model writes (a created Task, a proposal's text and parts): one line, so it cannot fill an owner field. */
+export const MODEL_TASK_TEXT_MAX_CHARS = 200
 export const TASK_SOURCES_MAX = 200
 export const SPLIT_PARTS_MAX = 5
 export const MERGE_TASKS_MAX = 5
@@ -19,7 +22,7 @@ export const MERGE_TASKS_MAX = 5
 export type TaskState = 'open' | 'done' | 'dropped'
 export interface Task {
   id: string // uuid5(runId|normalized text) when the harness creates it (a replay is a no-op) · uuid v4 when the owner adds it
-  text: string // one line, the task as the owner would say it
+  text: string // by owner: several lines, up to TASK_TEXT_MAX_CHARS · by harness: one line, up to MODEL_TASK_TEXT_MAX_CHARS
   sourceEntryIds: string[] // every note that contributed; grows when a later note joins the topic
   due: string | null // YYYY-MM-DD, only when a note implies it (or the owner sets it)
   state: TaskState
@@ -42,7 +45,7 @@ export interface TaskProposal {
   id: string // uuid5(op|task ids|content)
   op: ProposalOp
   taskIds: string[] // close · revise · split: one · merge: 2…MERGE_TASKS_MAX
-  basis: string[] // each task's text when proposed: confirming is refused once the owner has changed one
+  basis: string[] // each task's `taskGist` when proposed: confirming is refused once the owner has changed one
   text: string | null // revise (optional) · merge (required)
   due: string | null // revise only
   parts: TaskPart[] // split only
@@ -60,13 +63,40 @@ export function normalizeTaskText(text: string): string {
   return oneLine(text).toLowerCase().replace(/[\s.!?;:,]+$/u, '')
 }
 
-/** A task's text as stored, or why it cannot be. */
+/**
+ * A task's text on one line, cut to what one line of a record holds. It stands for the task where the whole text does not fit
+ * or does not help: a proposal's `basis`, the words a question is compared with. A one-line text of up to 200 characters is
+ * its own gist. Trimmed after the cut: the validator trims too, and a stored basis must equal a recomputed one.
+ */
+export function taskGist(text: string): string {
+  return sliceChars(oneLine(text), MODEL_TASK_TEXT_MAX_CHARS).trimEnd()
+}
+
+/** The first line of a task's text. Stored text is trimmed, so it is never empty. */
+export const taskFirstLine = (text: string): string => text.split('\n', 1)[0]!.trimEnd()
+
+/** A task named on one line in a list or a message: its first line, marked when more follows. */
+export const taskLabel = (text: string): string => (text.includes('\n') ? `${taskFirstLine(text)} …` : text)
+
+const checkLength = (text: string, max: number): Result<string> => {
+  if (text === '') return { ok: false, error: 'The task is empty.' }
+  const n = Array.from(text).length
+  return n > max ? { ok: false, error: `A task is at most ${max} characters; this is ${n}.` } : { ok: true, value: text }
+}
+
+/**
+ * Task text the owner wrote, as stored, or why it cannot be. Several lines are kept as written, indents included; a single
+ * line has its spacing collapsed, as it always had, so a change of spacing alone is not an edit.
+ */
 export function checkTaskText(raw: string): Result<string> {
   if (!isWellFormed(raw)) return { ok: false, error: 'The text is not valid.' }
-  const text = oneLine(raw)
-  if (text === '') return { ok: false, error: 'The task is empty.' }
-  if (Array.from(text).length > TASK_TEXT_MAX_CHARS) return { ok: false, error: `A task is at most ${TASK_TEXT_MAX_CHARS} characters.` }
-  return { ok: true, value: text }
+  const text = cleanBody(raw).trim()
+  return checkLength(text.includes('\n') ? text : oneLine(text), TASK_TEXT_MAX_CHARS)
+}
+
+/** Task text the model wrote, as stored (one line), or why it cannot be. */
+export function checkModelTaskText(raw: string): Result<string> {
+  return isWellFormed(raw) ? checkLength(oneLine(raw), MODEL_TASK_TEXT_MAX_CHARS) : { ok: false, error: 'The text is not valid.' }
 }
 
 /** The day a task belongs to: its carry, else its due date, else the day it was created. */
@@ -157,7 +187,7 @@ export function confirmProposal(p: TaskProposal, tasks: Task[], now: string): Re
   if (named.some((t) => t === undefined || t.state !== 'open')) return { ok: true, value: { proposal, tasks: [] } }
   const targets = named as Task[]
   // The owner's newer word wins: changed text, or any owner edit (text or date) after the proposal was made.
-  const changed = targets.some((t, i) => t.text !== p.basis[i] || (t.editedAt !== null && t.editedAt > p.createdAt))
+  const changed = targets.some((t, i) => taskGist(t.text) !== p.basis[i] || (t.editedAt !== null && t.editedAt > p.createdAt))
   if (p.op !== 'close' && changed) return { ok: false, error: 'The task changed since this was proposed.' }
   const [first] = targets
   switch (p.op) {

@@ -180,6 +180,46 @@ back), or when an open task already has the same text (typed in by hand). After 
 is a `duplicate`, a second run and a deleted task write nothing, other accounts untouched). The source is not stored in
 the row: the triage report keeps the thread id, and the script prints the task id it maps to.
 
+## Local export (no phone, no token)
+
+`api/scripts/export-local.mjs` writes the file Settings → Export downloads, plus `version_seq` (the account's head), read
+straight from D1 through `wrangler d1 execute --json`. It issues SELECT statements only (`api/scripts/export-core.mjs`
+`assertSelect` refuses anything else) and prints counts, never content. Desktop consumers (Household `commitments.py`, the
+`notes-intake` skill) read the newest `~/Downloads/planner-export-*.json`, so a run refreshes them. Run it on demand, from
+the repo root:
+
+```
+node api/scripts/export-local.mjs <email> --remote
+node api/scripts/export-local.mjs <email> --remote --out <dir>
+```
+
+The file is named by the **local** day (`planner-export-YYYY-MM-DD.json`; Settings names it by the UTC day) and replaces an
+earlier run's file of the same day. `--remote` first runs `wrangler whoami`, then asks each visible account's `d1 list` for
+the planner database id in `wrangler.toml`, and pins the account that has it (`CLOUDFLARE_ACCOUNT_ID`): with two accounts
+on the login, wrangler refuses every non-interactive call otherwise. Without `--remote` it reads the local D1.
+
+Exit codes: `0` written · `1` usage or a wrangler failure · `2` no account has that email (nothing written) · `3` the
+planner account is not visible to this login (it lost it once, 2026-11-07): run `pnpm --dir api exec wrangler login`.
+`api/test/exportLocal.test.ts` asserts the output equals the app's own join of `GET /me/export` (`src/auth/accountExport.ts`),
+one page and several, so a column mapping cannot drift on either side.
+
+**Fresh at read time (INBOX 7f3d9b02, 2026-11-22).** Nothing schedules the pull; each consumer runs it before it reads:
+
+```
+node api/scripts/export-local.mjs <email> --remote --max-age-hours 1
+```
+
+With `--max-age-hours h` the script pulls only when the newest export in the folder (by its `exportedAt`, not the file
+name) is older than `h` hours, else prints `fresh: …` and exits 0. A pull takes about 15 s (measured 2026-11-22). On any
+failure the last line is `STALE: nothing pulled; the newest export is <file>, <age> old` (or `… no planner export in
+<dir>`), and the exit code is kept, so a consumer can report the age of the file it falls back on. Wired consumers:
+Household `commitments.py` (runs it first and puts a failed pull under Gaps; `--no-refresh` skips it) and the
+`notes-intake` skill (step 0). They call the main checkout's copy, so the main checkout has to be at or past this change.
+A new worktree has no `api/node_modules`: run `pnpm --dir api install` there first (the script says so and exits 1).
+No scheduled task: no unattended routine reads planner data (checked 2026-11-22). Re-entry: a scheduled task starts
+reading the export, and then it calls this same command. Same-day runs replace one file, so Downloads gains at most one
+~100 KB file per day of use; nothing prunes them (re-entry: more than 30 `planner-export-*.json` files there).
+
 ## Before and after a D1 restore (Time Travel, A7)
 
 **What a restore is.** `wrangler d1 time-travel restore planner --timestamp=<ISO>` (or `--bookmark=`) rewinds the **whole

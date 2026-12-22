@@ -9,7 +9,7 @@ import type { Entry } from '@/domain/entry'
 import { stateOf, type EntryState } from '@/domain/harness'
 import type { HarnessData2, Question, RunHeader2 } from '@/domain/harness2'
 import type { Applied2 } from '@/domain/harness2Reply'
-import type { Task, TaskProposal } from '@/domain/tasks'
+import { MODEL_TASK_TEXT_MAX_CHARS, taskLabel, type Task, type TaskProposal } from '@/domain/tasks'
 
 export type StripItem =
   | { kind: 'question'; id: string; at: string; about: string; task: Task | null; question: Question }
@@ -27,7 +27,7 @@ export function stripItems(data: Pick<HarnessData2, 'entries' | 'questions' | 't
     if (q.state !== 'open') continue
     if (q.taskId !== null) {
       const task = openTasks.get(q.taskId)
-      if (task) items.push({ kind: 'question', id: q.id, at: q.createdAt, about: task.text, task, question: q })
+      if (task) items.push({ kind: 'question', id: q.id, at: q.createdAt, about: taskLabel(task.text), task, question: q })
     } else if (q.entryId !== null) {
       const note = notes.get(q.entryId)
       if (note) items.push({ kind: 'question', id: q.id, at: q.createdAt, about: firstLine(note), task: null, question: q })
@@ -38,7 +38,7 @@ export function stripItems(data: Pick<HarnessData2, 'entries' | 'questions' | 't
     const tasks = p.taskIds.map((id) => openTasks.get(id))
     if (tasks.some((t) => t === undefined)) continue // a named Task left `open`: confirming would change nothing
     const named = tasks as Task[]
-    items.push({ kind: 'proposal', id: p.id, at: p.createdAt, about: named.map((t) => t.text).join(' · '), tasks: named, proposal: p })
+    items.push({ kind: 'proposal', id: p.id, at: p.createdAt, about: named.map((t) => taskLabel(t.text)).join(' · '), tasks: named, proposal: p })
   }
   const subject = (i: StripItem) => (i.kind === 'proposal' ? i.proposal.taskIds[0] : (i.question.taskId ?? i.question.entryId ?? ''))
   return items.sort((a, b) => {
@@ -63,6 +63,10 @@ export function proposalActions(p: Pick<TaskProposal, 'op'>): { yes: string; no:
   }
 }
 
+/** Confirming a new text replaces the old one whole: said when the old one holds more than the label shows (T1). */
+const replaces = (p: TaskProposal, tasks: Task[]): string =>
+  p.text !== null && tasks.some((t) => t.text.includes('\n') || Array.from(t.text).length > MODEL_TASK_TEXT_MAX_CHARS) ? ' This replaces the whole text, details included.' : ''
+
 /** What a proposal asks the owner, in plain words. Model text is returned as text, never markup. */
 export function proposalLabel(p: TaskProposal, tasks: Task[]): string {
   switch (p.op) {
@@ -70,12 +74,12 @@ export function proposalLabel(p: TaskProposal, tasks: Task[]): string {
       return `Done? A note says: “${p.evidence}”`
     case 'revise': {
       const parts = [p.text !== null && p.text !== tasks[0]?.text ? `call it “${p.text}”` : null, p.due !== null && p.due !== tasks[0]?.due ? `due ${p.due}` : null]
-      return `Change it: ${parts.filter(Boolean).join(', ') || 'no visible change'}?`
+      return `Change it: ${parts.filter(Boolean).join(', ') || 'no visible change'}?${replaces(p, tasks)}`
     }
     case 'split':
       return `Split into: ${p.parts.map((x) => `“${x.text}”`).join(' · ')}?`
     case 'merge':
-      return `Merge these into “${p.text ?? tasks[0]?.text ?? ''}”?`
+      return `Merge these into “${p.text ?? tasks[0]?.text ?? ''}”?${replaces(p, tasks)}`
   }
 }
 
