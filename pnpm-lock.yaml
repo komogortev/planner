@@ -57,6 +57,9 @@ importers:
       vite:
         specifier: ^6.2.4
         version: 6.4.2(@types/node@22.19.17)(jiti@1.21.7)(terser@5.46.1)
+      vite-node:
+        specifier: ^2.1.9
+        version: 2.1.9(@types/node@22.19.17)(terser@5.46.1)
       vite-plugin-pwa:
         specifier: ^0.21.0
         version: 0.21.2(@vite-pwa/assets-generator@0.2.6)(vite@6.4.2(@types/node@22.19.17)(jiti@1.21.7)(terser@5.46.1))(workbox-build@7.4.0)(workbox-window@7.4.0)
