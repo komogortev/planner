@@ -112,6 +112,7 @@ async function startEdit(t: Task) {
   draft.value = t.text
   await nextTick()
   grow(editBox.value[0] ?? null)
+  editBox.value[0]?.focus() // leaving the box is what saves it, so it must hold the focus first
 }
 /** First tap shows the row's actions; a tap on the open row's text edits it. */
 function tapRow(t: Task) {

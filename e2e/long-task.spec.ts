@@ -42,8 +42,10 @@ test('a multi-line Task: paste, second device, edit, summary', async ({ page, br
   }).toPass({ timeout: 40_000 })
 
   // Edit in place: Enter breaks the line, Ctrl+Enter saves.
-  await row.getByTestId('daily-task-text').click()
+  const text = row.getByTestId('daily-task-text')
+  await text.click()
   const box = page.getByTestId('daily-task-input')
+  await expect(box).toBeFocused()
   await expect(box).toHaveValue(brief)
   expect(await box.evaluate((el: HTMLTextAreaElement) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1) // as tall as its text
   await box.press('Control+End')
@@ -55,20 +57,22 @@ test('a multi-line Task: paste, second device, edit, summary', async ({ page, br
   expect(await body.textContent()).toBe(`${brief}\nlast step`)
 
   // Leaving the box saves too, and Escape does not.
-  await row.getByTestId('daily-task-text').click()
+  await text.click() // the save closed the row: one tap opens it, the next edits
+  await text.click()
   await box.press('Control+End')
   await box.pressSequentially('!')
-  await page.getByRole('heading', { name: 'Today' }).click()
+  await page.getByTestId('daily-card').locator('h3').click()
   await expect(box).toHaveCount(0)
   await expect(body).toHaveText(/last step!$/)
-  await row.getByTestId('daily-task-text').click()
+  await text.click()
+  await text.click()
   await box.pressSequentially('dropped')
   await box.press('Escape')
   await expect(box).toHaveCount(0)
   await expect(body).toHaveText(/last step!$/)
 
   // Edit summary: the Task is one line; renaming it keeps the rest.
-  await page.getByRole('button', { name: 'Today options' }).click()
+  await page.getByTestId('daily-card').getByTestId('card-menu-system-today').click()
   await page.getByTestId('daily-edit-summary').click()
   const summary = page.getByTestId('daily-summary-text')
   const lines = (await summary.inputValue()).split('\n')
