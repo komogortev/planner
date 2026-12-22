@@ -948,3 +948,33 @@ describe('the one-time re-pull (REPULL)', () => {
   })
 })
 
+
+// T1 (INPUT-TYPES §3): a build from before multi-line Tasks drops a Task over 200 characters and flattens a shorter one, and its
+// cursor (REPULL 2) is past both. The known positive is the same device with this build's re-pull already done: it keeps the
+// flattened text and never gets the long Task.
+describe('Tasks an older build dropped or flattened (T1)', () => {
+  const T = '2026-12-22T09:00:00.000Z'
+  const task = (id: string, text: string) => ({ id, text, sourceEntryIds: [], due: null, state: 'open', followUpOn: null, by: 'owner', editedAt: T, runId: null, createdAt: T, updatedAt: T, deletedAt: null })
+  const LONG = `A brief\n${'x'.repeat(300)}`
+  async function afterOlderBuild(d: Device, repull: number) {
+    server.seedRecord('task', task('long', LONG))
+    server.seedRecord('task', task('short', 'Buy bulbs\nfor the hall'))
+    await d.db.tasks.put({ ...task('short', 'Buy bulbs for the hall'), serverVersion: 2 } as never)
+    await d.db.syncMeta.put({ userId: 'user-a', cursor: 2, lastPushAt: null, lastPullAt: null, repull })
+  }
+  const texts = async (d: Device) => Object.fromEntries((await d.db.tasks.toArray()).map((t) => [t.id, t.text]))
+
+  it('come back whole on the first sync after the update', async () => {
+    const a = device(server)
+    await afterOlderBuild(a, 2)
+    await a.engine.run()
+    expect(await texts(a)).toEqual({ long: LONG, short: 'Buy bulbs\nfor the hall' })
+  })
+
+  it('known positive: without the re-pull they stay lost', async () => {
+    const a = device(server)
+    await afterOlderBuild(a, REPULL)
+    await a.engine.run()
+    expect(await texts(a)).toEqual({ short: 'Buy bulbs for the hall' })
+  })
+})

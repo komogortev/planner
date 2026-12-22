@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { runCall } from '../src/aiCalls'
 import { createSession } from '../src/auth'
 import { composeScheduled, FAILS_TO_PAUSE, localParts, runSchedules, settleSchedule, validZone } from '../src/schedules'
+import { pushRecords } from '../src/records'
 import type { Env } from '../src/index'
 import app from '../src/index'
 import worker from '../src/index'
@@ -176,6 +177,20 @@ describe('the compose step (D-133) and A12(c)', () => {
       expect(row!.header as string).not.toContain(`NOTE-OF-`) // ids and times only (D-87)
       expect(JSON.parse(row!.header as string)).toMatchObject({ stage: 'harness', runId: p.callId })
     }
+  })
+
+  it('the Morning run reads a Task of several lines whole (T1)', async () => {
+    const a = await ready()
+    const text = `Repaint the hall\n- primer\n${'x'.repeat(600)}`
+    const at = new Date(NOW - 3_600_000).toISOString()
+    const id = crypto.randomUUID()
+    const [pushed] = await pushRecords(env.DB, a.id, [{ recordKind: 'task', entityId: id, op: 'upsert', baseVersion: null, payload: { id, text, sourceEntryIds: [], due: null, state: 'open', followUpOn: null, by: 'owner', editedAt: at, runId: null, createdAt: at, updatedAt: at, deletedAt: null } }])
+    expect(pushed!.status).toBe('applied')
+    const s = stub()
+    await runSchedules(env, NOW, s.start)
+    const p = s.started.find((x) => x.userId === a.id)!
+    expect(await composeScheduled(env, p, NOW)).toBe('ready')
+    expect((await callRow(a.id, p.callId))!.prompt as string).toContain(text)
   })
 
   it('an account with nothing to assess ends empty: no call, no failure counted', async () => {

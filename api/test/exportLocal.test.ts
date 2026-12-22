@@ -86,6 +86,17 @@ describe('export-local: the same file as Settings → Export', () => {
     expect(JSON.stringify(withoutTime(got))).toBe(JSON.stringify(withoutTime(expected)))
   })
 
+  it('a Task of several lines comes out whole from both (T1)', async () => {
+    const a = await populated('a@example.com')
+    const text = `Brief\n  - it's one\n${'x'.repeat(500)}`
+    const id = uuid()
+    const task = { id, text, sourceEntryIds: [], due: null, state: 'open', followUpOn: null, by: 'owner', editedAt: iso(), runId: null, createdAt: iso(), updatedAt: iso(), deletedAt: null }
+    await pushRecords(env.DB, a.id, [{ recordKind: 'task', entityId: id, op: 'upsert', baseVersion: null, payload: task }])
+    const { out } = await appExport(a.token)
+    const got = await buildExport(d1, 'a@example.com')
+    for (const x of [out, got]) expect((x.records as { id: string; text?: string }[]).find((r) => r.id === id)?.text).toBe(text)
+  })
+
   // Negative control: the comparison can fail — another account's export is not this one's.
   it('differs from the export of another account', async () => {
     await populated('a@example.com')

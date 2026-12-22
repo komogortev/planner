@@ -8,7 +8,7 @@
 | Input | Limit and shape | Source |
 |---|---|---|
 | Note (Entry) | Plain text, **multi-line, up to 20,000 characters**, up to 20 tags, optional `occurredAt` | `src/domain/entry.ts:19`, capture box in `src/views/HomeView.vue` |
-| Task | **One line, up to 200 characters** (whitespace collapsed); `due`, `followUpOn` | `src/domain/tasks.ts:12`, `records.ts:250`; edit field is a one-line `<input>` (`DailyCard.vue:203`), the add box grows |
+| Task | Before T1: one line, up to 200 characters. **Since T1 (§3): the owner's text is multi-line, up to 1,000**; the model's stays one line of 200. `due`, `followUpOn` | `TASK_TEXT_MAX_CHARS`, `MODEL_TASK_TEXT_MAX_CHARS` in `src/domain/tasks.ts`; `RULES.task` in `records.ts` |
 | Answer to a Journal question | Up to 2,000 characters | `src/domain/harness.ts:10` |
 | Free note to the Journal | A note, as above | `src/harness/FreeNote.vue` |
 | Voice | No own recording. The phone keyboard's dictation types into any box; `submit.ts` keeps text dictated during a save | `src/capture/submit.ts:18` |
@@ -46,6 +46,28 @@ The two don't exclude each other, but they're different projects. Which one the 
 - **Older builds:** an older device drops a pulled row its validator refuses, and doesn't pull it again. A 300-character
   Task would vanish there. Fix: the Worker deploys first, the app bumps `REPULL` 2 → 3 (`src/sync/engine.ts:20`), so each
   device fetches the rows again once it updates. The G2 mechanism, reused.
+- **Built (2026-12-22), as designed, plus what the design did not name:**
+  - **`basis` is a copy of the Task's text, not model text**, and holds 200 characters. It now stores the Task's *gist* (one
+    line, first 200 characters). With the whole text, one proposal about a long Task would have refused the whole run.
+  - **Edit summary reads one line as one Task**, so a Task of several lines shows there as its first line. Changing that line
+    keeps the others.
+  - **An older build flattens a short multi-line Task** and would send it back flat with its next Done. The Worker keeps the
+    stored lines when the author, the edit time and the words are unchanged (`restoreLines`). Expiry: no device on a build
+    before `REPULL` 3.
+  - **Lists name a long Task by its first line and "…"** (strip, Summary, undo, plan). On Today it is cut to three lines until
+    its row is tapped.
+  - **Keys:** the add box adds on Enter, and Shift+Enter breaks the line. The edit box breaks the line on Enter, and saves on
+    leaving it or on Ctrl/Cmd+Enter: a phone keyboard has no Shift+Enter.
+  - **Send as issue does not exist for a Task.** The issue sheet has its own title and body fields, so there was no reader to change.
+  - **Desktop readers, checked, not changed:** `commitments.py` puts the text on one line and cuts it at 170 characters; it
+    also reads dates out of notes, never out of a Task's text. Notes-intake writes a one-line paraphrase.
+- **Known limits:**
+  - **A device still on an older build** can put back what it holds. It never received a Task over 200 characters, so its Done
+    on that Task sends the previous short text (the long one stays in `record_revisions`). Rewording a multi-line Task there
+    flattens it, with no revision. So open the app on every device after the deploy, before writing long Tasks.
+  - **Two Tasks with the same first line** look the same in Edit summary, so removing one may carry the other to tomorrow.
+  - Confirming a *revise* or a *merge* replaces the owner's long text with the model's 200 characters; the strip says so.
+  - The run's prompt grows by up to 60 KB of plain Latin text (60 Tasks), against the 150 KB cap.
 - **Owner validates:** paste a multi-line brief as a Task on the phone; it shows whole on the PC; the Morning run reads
   it.
 
@@ -97,7 +119,7 @@ owner writes in practice.
 
 ## 5. Order (reading A)
 
-V1 now (owner). T1 (longer Task text, `b41e07d2`) stays a separate item. P is deferred (§7). L when wanted.
+V1 now (owner). T1 (longer Task text, `b41e07d2`) built 2026-12-22, not merged or deployed yet. P is deferred (§7). L when wanted.
 
 ## 6. Answered
 

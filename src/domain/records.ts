@@ -7,9 +7,9 @@
 // The validator drops unknown keys, never repairs a wrong one, and returns fields in a fixed order so equal content
 // serialises to equal text (the Worker compares text to tell a replay from an edit).
 import { cleanBody, isIsoDate, isIsoDateTime, isWellFormed } from './clean'
-import type { Assessment, EntryState, Link, Question } from './harness'
+import { oneLine, type Assessment, type EntryState, type Link, type Question } from './harness'
 import type { Report } from './journal'
-import { MERGE_TASKS_MAX, SPLIT_PARTS_MAX, TASK_SOURCES_MAX, type Task, type TaskProposal } from './tasks'
+import { MERGE_TASKS_MAX, MODEL_TASK_TEXT_MAX_CHARS, SPLIT_PARTS_MAX, TASK_SOURCES_MAX, TASK_TEXT_MAX_CHARS, type Task, type TaskProposal } from './tasks'
 
 export const RECORD_KINDS = ['assessment', 'question', 'link', 'entryState', 'widget', 'report', 'run', 'task', 'taskProposal'] as const
 export type RecordKind = (typeof RECORD_KINDS)[number]
@@ -246,8 +246,9 @@ const SPECS: Record<RecordKind, Record<string, Check>> = {
     stage: oneOf('harness', 'widget'), version: int(1, 1000), widgetId: nullable(id), entryIds: idList(200), ranAt: dateTime, executor: oneOf('copy-prompt', 'model'),
     taskIds: idList(TASK_SOURCES_MAX), modelId: nullable(id), callId: nullable(id),
   },
+  // `text` is the owner's limit; RULES.task holds the model's to one line of 200.
   task: {
-    text: line(1, 200), sourceEntryIds: idList(TASK_SOURCES_MAX), due: nullable(date), state: oneOf('open', 'done', 'dropped'), followUpOn: nullable(date),
+    text: text(1, TASK_TEXT_MAX_CHARS), sourceEntryIds: idList(TASK_SOURCES_MAX), due: nullable(date), state: oneOf('open', 'done', 'dropped'), followUpOn: nullable(date),
     by: oneOf('harness', 'owner'), editedAt: nullable(dateTime), runId: nullable(id), createdAt: dateTime, updatedAt: dateTime,
   },
   taskProposal: {
@@ -312,7 +313,8 @@ const RULES: Record<RecordKind, (f: Record<string, unknown>) => string | null> =
       : f.executor === 'copy-prompt' && (f.modelId != null || f.callId != null) ? 'a copy-prompt run names no model or call'
       : null,
   task: (f) =>
-    f.followUpOn !== null && f.state !== 'open' ? 'only an open task carries a follow-up date'
+    f.by === 'harness' && (oneLine(f.text as string) !== f.text || points(f.text as string) > MODEL_TASK_TEXT_MAX_CHARS) ? `text the model wrote is one line of up to ${MODEL_TASK_TEXT_MAX_CHARS} characters`
+      : f.followUpOn !== null && f.state !== 'open' ? 'only an open task carries a follow-up date'
       : f.by === 'owner' && f.editedAt === null ? 'owner text has an edit time' : null,
   taskProposal: proposalRule,
 }
@@ -369,6 +371,27 @@ export function restoreAbsent(rec: CleanRecord, storedData: string): CleanRecord
   const back = rec.absent.filter((k) => k in stored)
   if (back.length === 0) return { ok: true, value: rec }
   return cleanRecord(rec.recordKind, { ...flatten(rec), ...Object.fromEntries(back.map((k) => [k, stored[k]])) })
+}
+
+/**
+ * The Worker's guard for multi-line Task text (INPUT-TYPES T1). A build from before it stores a pulled Task's text with every
+ * line break turned into a space, and sends that back with its next Done or Tomorrow. Such a push has the stored row's author
+ * and edit time and exactly the stored text on one line: the stored text is kept. A real edit moves `editedAt`, so an owner
+ * who joins the lines on purpose is not undone.
+ * Expires when no device runs a build with `REPULL` below 3.
+ */
+export function restoreLines(rec: CleanRecord, storedData: string): CleanRecord {
+  if (rec.recordKind !== 'task') return rec
+  let stored: Record<string, unknown>
+  try {
+    stored = JSON.parse(storedData) as Record<string, unknown>
+  } catch {
+    return rec
+  }
+  const { text: was } = stored
+  const { text: now, by, editedAt } = rec.fields
+  if (typeof was !== 'string' || !was.includes('\n') || was === now || stored.by !== by || stored.editedAt !== editedAt || oneLine(was) !== now) return rec
+  return { ...rec, fields: { ...rec.fields, text: was } } // same key, same place: the field order (and so the stored text) holds
 }
 
 /** The flat wire / device form of a validated record: `{ id, ...fields, deletedAt }`. */
