@@ -6,15 +6,16 @@
 //
 // Differences from entries, all on purpose: no cleaning of free text beyond what `cleanRecord` does (the validator is the
 // shared authority); content is compared as the validator's fixed-order JSON text; a key added to a kind later
-// (`ADDED_FIELDS`) that a push lacks keeps the stored value instead of being erased (`restoreAbsent`).
-import { cleanRecord, isRecordKind, restoreAbsent, type CleanRecord, type RecordKind } from '../../src/domain/records'
+// (`ADDED_FIELDS`) that a push lacks keeps the stored value instead of being erased (`restoreAbsent`), and line breaks an older build flattened
+// in a Task it did not edit are kept (`restoreLines`).
+import { cleanRecord, isRecordKind, restoreAbsent, restoreLines, type CleanRecord, type RecordKind } from '../../src/domain/records'
 import { COLS, toEntry, type PushResult, type Raw } from './entries'
 
 // Rounds per push: several mutations of one record in a request take one round each, and a lost race costs one more.
 const ROUNDS = 4
 
 type Stored = { data: string; deletedAt: string | null; version: number }
-// `pushed` is the record as validated; `rec`/`data` are what this round would write (after `restoreAbsent` against the row read).
+// `pushed` is the record as validated; `rec`/`data` are what this round would write (after `restoreAbsent` and `restoreLines` against the row read).
 type Item = { index: number; recordKind: RecordKind; id: string; baseVersion: number | null; pushed: CleanRecord; rec: CleanRecord; data: string }
 type Apply = { kind: 'apply'; deletedAt: string | null; cur: Stored | undefined; revision: boolean; conflict: boolean }
 type Decision = { kind: 'duplicate'; version: number } | Apply
@@ -99,8 +100,8 @@ export async function pushRecords(db: D1Database, userId: string, mutations: unk
         results[item.index] = { entityId: item.id, status: 'rejected', error: restored.errors.join('; ') }
         continue
       }
-      item.rec = restored.value
-      item.data = JSON.stringify(restored.value.fields)
+      item.rec = cur ? restoreLines(restored.value, cur.data) : restored.value
+      item.data = JSON.stringify(item.rec.fields)
       const d = decide(cur, item)
       if (d.kind === 'duplicate') results[item.index] = { entityId: item.id, status: 'duplicate', serverVersion: d.version }
       else plans.push({ item, d })

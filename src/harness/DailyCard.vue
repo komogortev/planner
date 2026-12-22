@@ -6,7 +6,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { addDays } from '@/domain/harness'
 import { summaryText, type SummaryPlan } from '@/domain/summary'
-import type { Task, TaskState } from '@/domain/tasks'
+import { taskLabel, type Task, type TaskState } from '@/domain/tasks'
 import { syncSoon } from '@/sync'
 import type { Outcome } from './loop'
 import { addTask2, editTask2, previewSummary, saveSummary, setTaskState2 } from './loop2'
@@ -94,12 +94,24 @@ async function undoLast() {
   if (u && (await act(() => setTaskState2(u.task, 'open', u.task.followUpOn)))) undo.value = null
 }
 
-// Tap-to-edit: one Task at a time.
+/** A text box as tall as its text (G11, owner 2026-10-14). */
+function grow(el: HTMLTextAreaElement | null): void {
+  if (!el) return
+  el.style.height = 'auto'
+  el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px` // scrollHeight leaves out the border
+}
+
+// Tap-to-edit: one Task at a time. A Task holds several lines (INPUT-TYPES T1), so Enter breaks the line, as on a phone
+// keyboard, which has no other way to; leaving the box saves, and so does Ctrl/Cmd+Enter. An Enter out of habit only adds a
+// line end, which saving trims.
 const editingId = ref<string | null>(null)
 const draft = ref('')
-function startEdit(t: Task) {
+const editBox = ref<HTMLTextAreaElement[]>([]) // inside v-for: a list of the one box there is
+async function startEdit(t: Task) {
   editingId.value = t.id
   draft.value = t.text
+  await nextTick()
+  grow(editBox.value[0] ?? null)
 }
 /** First tap shows the row's actions; a tap on the open row's text edits it. */
 function tapRow(t: Task) {
@@ -107,7 +119,7 @@ function tapRow(t: Task) {
   else activeId.value = t.id
 }
 async function saveEdit(t: Task) {
-  if (editingId.value !== t.id) return // Enter already saved; the blur that follows the input's removal is not a second edit
+  if (editingId.value !== t.id) return // Ctrl+Enter already saved; the blur that follows the box's removal is not a second edit
   const text = draft.value // read now: tapping another Task's text replaces the draft before this save resolves
   if (text.trim() === t.text) editingId.value = null
   else if ((await act(() => editTask2(t, { text }))) && editingId.value === t.id) editingId.value = null
@@ -115,15 +127,10 @@ async function saveEdit(t: Task) {
 
 const newText = ref('')
 const addInput = ref<HTMLTextAreaElement | null>(null)
-/** G11 (owner, 2026-10-14): the add box grows with its text. A Task is one line, so Enter adds it rather than breaking it. */
-function growAdd(): void {
-  const el = addInput.value
-  if (!el) return
-  el.style.height = 'auto'
-  el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px` // scrollHeight leaves out the border
-}
+const growAdd = () => grow(addInput.value)
+/** Enter adds (most Tasks are one line, G11); Shift+Enter breaks the line, and a pasted text keeps its own breaks. */
 function onAddKey(e: KeyboardEvent): void {
-  if (e.key !== 'Enter' || e.isComposing) return
+  if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return
   e.preventDefault()
   void add()
 }
@@ -200,12 +207,15 @@ async function saveIt() {
     <template v-if="!summaryOpen">
       <ul class="tasks" data-test="daily-tasks">
         <li v-for="t in shownTasks" :key="t.id" class="task" data-test="daily-task">
-          <input v-if="editingId === t.id" v-model="draft" class="input in" aria-label="Task text" data-test="daily-task-input" @keydown.enter="saveEdit(t)" @keydown.esc="editingId = null" @blur="saveEdit(t)" />
+          <textarea
+            v-if="editingId === t.id" ref="editBox" v-model="draft" rows="1" class="input in grow" aria-label="Task text" data-test="daily-task-input"
+            @input="grow($event.target as HTMLTextAreaElement)" @keydown.enter.ctrl.prevent="saveEdit(t)" @keydown.enter.meta.prevent="saveEdit(t)" @keydown.esc="editingId = null" @blur="saveEdit(t)"
+          />
           <button
             v-else type="button" class="text" :title="activeId === t.id ? 'Edit' : 'Show actions'" :aria-expanded="activeId === t.id"
             data-test="daily-task-text" @click="tapRow(t)"
           >
-            {{ t.text }}<span v-if="t.due && t.due !== day" class="due"> · due {{ t.due }}</span>
+            <span class="body" :class="{ short: activeId !== t.id }">{{ t.text }}</span><span v-if="t.due && t.due !== day" class="due"> · due {{ t.due }}</span>
           </button>
           <div v-if="activeId === t.id || editingId === t.id" class="acts" data-test="daily-task-acts">
             <button type="button" class="btn-ghost btn-xs" aria-label="Done" title="Done" data-test="daily-done" @click="done(t)">✓</button>
@@ -215,7 +225,7 @@ async function saveIt() {
         </li>
       </ul>
       <p v-if="undo" class="sub mt-1" data-test="daily-undo-line">
-        {{ undo.label }}: “{{ undo.task.text }}” · <button type="button" class="link" data-test="daily-undo" @click="undoLast">Undo</button>
+        {{ undo.label }}: “{{ taskLabel(undo.task.text) }}” · <button type="button" class="link" data-test="daily-undo" @click="undoLast">Undo</button>
       </p>
       <!-- Empty (alpha gap G6): with notes waiting, point at the strip below; with none, at the recorder or the Journal strip,
            which is always shown since G9. -->
@@ -235,9 +245,9 @@ async function saveIt() {
     <div v-else data-test="daily-summary">
       <textarea v-model="summary" class="input mt-2 text-sm" rows="6" spellcheck="true" aria-label="Today's summary" data-test="daily-summary-text" @input="plan = null" />
       <ul v-if="plan" class="plan" data-test="daily-summary-plan">
-        <li v-for="e in plan.edits" :key="`e-${e.task.id}`">Edit: “{{ e.task.text }}” → “{{ e.text }}”</li>
+        <li v-for="e in plan.edits" :key="`e-${e.task.id}`">Edit: “{{ taskLabel(e.task.text) }}” → “{{ taskLabel(e.text) }}”</li>
         <li v-for="(a, i) in plan.adds" :key="`a-${i}`">Add: “{{ a }}”</li>
-        <li v-for="r in plan.removes" :key="`r-${r.id}`">Off today: “{{ r.text }}” — moved to tomorrow, and you’ll be asked whether to drop it</li>
+        <li v-for="r in plan.removes" :key="`r-${r.id}`">Off today: “{{ taskLabel(r.text) }}” — moved to tomorrow, and you’ll be asked whether to drop it</li>
         <li v-if="!changesCount">No changes.</li>
       </ul>
       <div class="flex gap-1.5 mt-2">
@@ -256,10 +266,13 @@ async function saveIt() {
 .tasks { margin-top: 0.4rem; display: flex; flex-direction: column; }
 .task { display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0; border-top: 1px solid var(--glass-edge); }
 .text { flex: 1; text-align: left; font-size: 0.92rem; overflow-wrap: anywhere; background: none; color: inherit; padding: 0.1rem 0; }
+/* A Task's own line breaks show. A long one is cut to a few lines until its row is tapped, so it cannot push the rest of today away. */
+.body { white-space: pre-wrap; }
+.body.short { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .due { font-size: 0.75rem; color: var(--glass-warn); }
 .acts { display: flex; gap: 0.25rem; flex-shrink: 0; }
 .in { padding: 0.3rem 0.6rem; font-size: 0.85rem; flex: 1; }
-.grow { resize: none; overflow: hidden; line-height: 1.35; } /* G11: height follows the text (growAdd) */
+.grow { resize: none; overflow: hidden; line-height: 1.35; } /* G11: height follows the text (grow) */
 .plan { font-size: 0.8rem; margin-top: 0.5rem; padding-left: 1rem; list-style: disc; display: flex; flex-direction: column; gap: 0.15rem; }
 .btn-xs { padding: 0.3rem 0.65rem; font-size: 0.78rem; border-radius: 0.6rem; }
 .btn-icon { padding: 0.3rem 0.45rem; } /* with the 20px glyph: the same height as Refresh and ⋯ beside it */

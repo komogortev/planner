@@ -265,3 +265,26 @@ describe("owner actions act on the stored row, not the screen's copy (CodeReview
     expect(pendingHarness2()).toEqual(c.header)
   })
 })
+
+describe('a long Task on the device (INPUT-TYPES T1)', () => {
+  it('is stored whole, queued for sync, and a run that proposes about it stores everything it returned', async () => {
+    const text = `Repaint the hall\n- primer\n${'x'.repeat(600)}`
+    expect(await addTask2(text, null, NOW)).toEqual({ ok: true, value: 1 })
+    const [task] = await db.tasks.toArray()
+    expect(task!.text).toBe(text)
+    expect((await db.outbox.toArray()).map((r) => (r.payload as unknown as { text: string }).text)).toEqual([text])
+
+    // One refused row refuses the whole reply (`writeRecords`), so a proposal that copied 600 characters would lose the run.
+    const c = (await startHarness2(LATER))!
+    expect(c.prompt).toContain(text)
+    const r = await applyHarnessReply2(reply({ tasks: [{ op: 'close', taskId: task!.id, entryId: N1, evidence: 'hall light is out' }], questions: [] }), { store: true, now: LATEST, via: VIA })
+    expect(r.ok).toBe(true)
+    expect(await counts()).toMatchObject({ taskProposals: 1, runs: 1 })
+    expect((await confirmProposal2({ id: (await db.taskProposals.toArray())[0]!.id }, LATEST)).ok).toBe(true)
+    expect(await db.tasks.get(task!.id)).toMatchObject({ text, state: 'done' })
+  })
+  it('over 1,000 characters nothing is written', async () => {
+    expect((await addTask2('x'.repeat(1001), null, NOW)).ok).toBe(false)
+    expect([await db.tasks.count(), await db.outbox.count()]).toEqual([0, 0])
+  })
+})

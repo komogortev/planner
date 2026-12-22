@@ -34,6 +34,12 @@ describe('stripItems', () => {
     expect(items.map((i) => i.about)).toEqual(['n1 first line', 'task t1', 'task t1', 'task t2', 'task t1'])
   })
 
+  it('names a Task of several lines by its first line (T1)', () => {
+    const long = task('t1', { text: 'Repaint the hall\n- primer\n- two coats', by: 'owner', editedAt: T(8) })
+    const items = stripItems({ ...empty, tasks: [long, task('t2')], questions: [q('qa', 9)], proposals: [prop('pM', 10, { op: 'merge', taskIds: ['t1', 't2'], text: 'x' })] })
+    expect(items.map((i) => i.about)).toEqual(['Repaint the hall … · task t2', 'Repaint the hall …'])
+  })
+
   it('leaves out what has nothing left to decide: answered, or about a closed Task, a dropped note, an unknown subject', () => {
     const items = stripItems({
       ...empty,
