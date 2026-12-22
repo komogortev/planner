@@ -4,7 +4,7 @@
 import { isIsoDate, isWellFormed } from './clean'
 import { addDays, EVIDENCE_MAX_CHARS, FOLLOW_UP_MAX_DAYS, localDay, normalizeQuestion, oneLine, QUESTION_MAX_CHARS, QUESTIONS_MAX, sliceChars, stateOf } from './harness'
 import { CORRECTION_PREFIX, HARNESS_V2, type Assessment, type HarnessData2, type Question, type RunScope2 } from './harness2'
-import { checkTaskText, MERGE_TASKS_MAX, normalizeTaskText, SPLIT_PARTS_MAX, TASK_SOURCES_MAX, type Task, type TaskPart, type TaskProposal } from './tasks'
+import { checkModelTaskText, MERGE_TASKS_MAX, normalizeTaskText, SPLIT_PARTS_MAX, TASK_SOURCES_MAX, taskGist, type Task, type TaskPart, type TaskProposal } from './tasks'
 import { uuid5 } from './uuid5'
 
 /** More operations than this in one reply is not a reply to a 60-note, 60-task prompt. */
@@ -203,7 +203,7 @@ export function applyHarness2(output: HarnessOutput2, run: RunScope2, data: Harn
     return out
   }
   const text = (raw: string, ref: string): string | null => {
-    const t = checkTaskText(raw)
+    const t = checkModelTaskText(raw)
     return t.ok ? t.value : (drop('bad-text', ref), null)
   }
   const due = (d: string | null, ref: string): string | null | undefined => {
@@ -279,17 +279,19 @@ export function applyHarness2(output: HarnessOutput2, run: RunScope2, data: Harn
           drop('no-evidence', t.id)
           break
         }
-        propose({ id: uuid5(`close|${t.id}|${op.entryId}`), op: 'close', taskIds: [t.id], basis: [t.text], text: null, due: null, parts: [], entryId: op.entryId, evidence }, t.id)
+        propose({ id: uuid5(`close|${t.id}|${op.entryId}`), op: 'close', taskIds: [t.id], basis: [taskGist(t.text)], text: null, due: null, parts: [], entryId: op.entryId, evidence }, t.id)
         break
       }
       case 'revise': {
         const t = promptTask(op.taskId)
         if (!t) break
-        const newText = op.text === null ? null : text(op.text, t.id)
-        if (op.text !== null && newText === null) break
+        // The Task's own words back (on one line, whatever their length) are no new text, and must not cost the date beside them.
+        const same = op.text === null || (isWellFormed(op.text) && oneLine(op.text) === oneLine(t.text))
+        const newText = same ? null : text(op.text!, t.id)
+        if (!same && newText === null) break
         const d = due(op.due, t.id)
         if (d === undefined) break
-        const textChanges = newText !== null && newText !== t.text
+        const textChanges = newText !== null
         const dueChanges = d !== null && d !== t.due
         if (!textChanges && !dueChanges) {
           drop('nothing-new', t.id)
@@ -297,7 +299,7 @@ export function applyHarness2(output: HarnessOutput2, run: RunScope2, data: Harn
         }
         const pText = textChanges ? newText : null
         const pDue = dueChanges ? d : null
-        propose({ id: uuid5(`revise|${t.id}|${pText ?? ''}|${pDue ?? ''}`), op: 'revise', taskIds: [t.id], basis: [t.text], text: pText, due: pDue, parts: [], entryId: null, evidence: '' }, t.id)
+        propose({ id: uuid5(`revise|${t.id}|${pText ?? ''}|${pDue ?? ''}`), op: 'revise', taskIds: [t.id], basis: [taskGist(t.text)], text: pText, due: pDue, parts: [], entryId: null, evidence: '' }, t.id)
         break
       }
       case 'split': {
@@ -320,7 +322,7 @@ export function applyHarness2(output: HarnessOutput2, run: RunScope2, data: Harn
           break
         }
         const key = parts.map((p) => normalizeTaskText(p.text)).join('|')
-        propose({ id: uuid5(`split|${t.id}|${key}`), op: 'split', taskIds: [t.id], basis: [t.text], text: null, due: null, parts, entryId: null, evidence: '' }, t.id)
+        propose({ id: uuid5(`split|${t.id}|${key}`), op: 'split', taskIds: [t.id], basis: [taskGist(t.text)], text: null, due: null, parts, entryId: null, evidence: '' }, t.id)
         break
       }
       case 'merge': {
@@ -334,7 +336,7 @@ export function applyHarness2(output: HarnessOutput2, run: RunScope2, data: Harn
         const mt = text(op.text, ids.join(','))
         if (mt === null) break
         const ts = targets as Task[]
-        propose({ id: uuid5(`merge|${[...ids].sort().join(',')}|${normalizeTaskText(mt)}`), op: 'merge', taskIds: ids, basis: ts.map((t) => t.text), text: mt, due: null, parts: [], entryId: null, evidence: '' }, ids.join(','))
+        propose({ id: uuid5(`merge|${[...ids].sort().join(',')}|${normalizeTaskText(mt)}`), op: 'merge', taskIds: ids, basis: ts.map((t) => taskGist(t.text)), text: mt, due: null, parts: [], entryId: null, evidence: '' }, ids.join(','))
         break
       }
     }
@@ -346,7 +348,7 @@ export function applyHarness2(output: HarnessOutput2, run: RunScope2, data: Harn
   const askedOn = (subject: string) => {
     if (!seen.has(subject)) {
       // A thread's follow-ups name their Task ("the bulbs"): the Task's own words say nothing about a repeat.
-      const topic = contentWords(working.get(subject)?.text ?? '')
+      const topic = contentWords(taskGist(working.get(subject)?.text ?? '')) // the gist: a long text would excuse most repeats
       const texts = data.questions.filter((q) => (q.taskId ?? q.entryId) === subject).map((q) => q.text)
       // A correction row (strip "Correct…") quotes a proposal: a follow-up on it shares its words by design, so it counts
       // only as an exact repeat, never a near one.

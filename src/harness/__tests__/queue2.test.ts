@@ -34,6 +34,12 @@ describe('stripItems', () => {
     expect(items.map((i) => i.about)).toEqual(['n1 first line', 'task t1', 'task t1', 'task t2', 'task t1'])
   })
 
+  it('names a Task of several lines by its first line (T1)', () => {
+    const long = task('t1', { text: 'Repaint the hall\n- primer\n- two coats', by: 'owner', editedAt: T(8) })
+    const items = stripItems({ ...empty, tasks: [long, task('t2')], questions: [q('qa', 9)], proposals: [prop('pM', 10, { op: 'merge', taskIds: ['t1', 't2'], text: 'x' })] })
+    expect(items.map((i) => i.about)).toEqual(['Repaint the hall … · task t2', 'Repaint the hall …'])
+  })
+
   it('leaves out what has nothing left to decide: answered, or about a closed Task, a dropped note, an unknown subject', () => {
     const items = stripItems({
       ...empty,
@@ -54,6 +60,13 @@ describe('stripItems', () => {
 })
 
 describe('proposalLabel', () => {
+  it('says when a new text replaces a longer one (T1)', () => {
+    const long = task('t1', { text: 'Brief\ndetails' })
+    const note = ' This replaces the whole text, details included.'
+    expect(proposalLabel(prop('b', 9, { op: 'revise', text: 'X' }), [long])).toBe(`Change it: call it “X”?${note}`)
+    expect(proposalLabel(prop('m', 9, { op: 'merge', text: 'X' }), [task('t2'), long])).toBe(`Merge these into “X”?${note}`)
+    expect(proposalLabel(prop('d', 9, { op: 'revise', due: '2026-12-30' }), [long])).not.toContain('replaces')
+  })
   const t1 = task('t1', { text: 'Buy bulbs', due: '2026-10-14' })
   it('says what confirming would do, per op', () => {
     expect(proposalLabel(prop('a', 9), [t1])).toBe('Done? A note says: “did it”')

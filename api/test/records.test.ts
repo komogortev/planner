@@ -437,3 +437,35 @@ describe('C4: widget appearance', () => {
     expect((await stored('system-today')).appearance).toBeNull()
   })
 })
+
+describe('multi-line Task text (INPUT-TYPES T1)', () => {
+  const task = (over: Record<string, unknown> = {}): Payload => ({
+    id: `t-${++n}`, text: 'Buy bulbs\nfor the hall', sourceEntryIds: [], due: null, state: 'open', followUpOn: null, by: 'owner', editedAt: iso(), runId: null, createdAt: iso(), updatedAt: iso(), deletedAt: null, ...over,
+  })
+
+  it('stores and returns 1,000 characters with their line breaks; refuses more, and model text of several lines', async () => {
+    const a = await account('a@example.com')
+    const text = `Brief\n${'x'.repeat(994)}`
+    const res = await pushOk(a, [rec('task', task({ text })), rec('task', task({ text: `${text}y` })), rec('task', task({ by: 'harness', editedAt: null }))])
+    expect(res.map((r) => r.status)).toEqual(['applied', 'rejected', 'rejected'])
+    expect((await pull(a)).records!.map((r) => r.text)).toEqual([text])
+  })
+
+  it('a Done from an older build, which holds the text on one line, keeps the line breaks; its replay is a duplicate', async () => {
+    const a = await account('a@example.com')
+    const t = task()
+    await pushOk(a, [rec('task', t)])
+    const done = { ...t, text: 'Buy bulbs for the hall', state: 'done', updatedAt: iso(5) }
+    expect((await pushOk(a, [rec('task', done, 1)]))[0]).toMatchObject({ status: 'applied', serverVersion: 2 })
+    expect((await pull(a)).records).toMatchObject([{ text: t.text, state: 'done' }])
+    expect((await pushOk(a, [rec('task', done, 1)]))[0]).toMatchObject({ status: 'duplicate', serverVersion: 2 })
+  })
+
+  it('an edit that joins the lines on purpose is stored as sent', async () => {
+    const a = await account('a@example.com')
+    const t = task()
+    await pushOk(a, [rec('task', t)])
+    await pushOk(a, [rec('task', { ...t, text: 'Buy bulbs for the hall', editedAt: iso(5), updatedAt: iso(5) }, 1)])
+    expect((await pull(a)).records).toMatchObject([{ text: 'Buy bulbs for the hall' }])
+  })
+})

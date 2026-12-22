@@ -8,6 +8,7 @@ import { db } from '@/db'
 import { useLiveQuery } from '@/composables/useLiveQuery'
 import { localDay } from '@/domain/harness'
 import { SUMMARY_LENS } from '@/domain/summaryLens'
+import { taskLabel } from '@/domain/tasks'
 import { syncSoon } from '@/sync'
 import { deviceZone } from './loop'
 import { applySummaryReply, pendingSummary, startSummary, todayBuckets } from './summaryRun'
@@ -93,7 +94,7 @@ const { tintOf } = useWidgets()
         <div v-if="s.rows.length" class="bucket" :data-test="`summary-${s.key}`">
           <p class="label">{{ s.label }} · {{ s.rows.length }}</p>
           <ul class="lines">
-            <li v-for="t in s.rows" :key="t.id" :class="`b-${s.key}`">{{ t.text }}</li>
+            <li v-for="t in s.rows" :key="t.id" :class="`b-${s.key}`" :title="t.text">{{ taskLabel(t.text) }}</li>
           </ul>
         </div>
       </template>

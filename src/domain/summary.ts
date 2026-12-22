@@ -7,16 +7,25 @@
 // at once, what the removal means. Only the owner's explicit answer drops it.
 import { addDays, oneLine, type Result } from './harness'
 import { readQuestion, type Question } from './harness2'
-import { addTask, checkTaskText, editTask, setTaskState, type Task } from './tasks'
+import { addTask, checkTaskText, editTask, setTaskState, taskFirstLine, type Task } from './tasks'
 import { uuid5 } from './uuid5'
 
 export const REMOVAL_QUESTION = 'You took this off today’s summary. Drop it, or keep it for later?'
 export const REMOVAL_ANSWERS = { drop: 'Drop it', keep: 'Keep it for later' } as const
 export type RemovalChoice = keyof typeof REMOVAL_ANSWERS
 
+// A Task of several lines (INPUT-TYPES T1) stands in the summary as its first line only: a line here is a Task, so its other
+// lines would read as new Tasks. Editing that line changes the first line and keeps the rest.
+
 /** The summary as shown: one line per Task, in Daily order. */
 export function summaryText(today: Task[]): string {
-  return today.map((t) => t.text).join('\n')
+  return today.map((t) => taskFirstLine(t.text)).join('\n')
+}
+
+/** The Task's text with its first line replaced. */
+const withFirstLine = (text: string, line: string): string => {
+  const at = text.indexOf('\n')
+  return at < 0 ? line : line + text.slice(at)
 }
 
 /** One line as the summary compares it: list markers ("- ", "• ", "1. ", "[ ] ") are not content. */
@@ -29,7 +38,7 @@ export function summaryLines(text: string): string[] {
 
 export interface SummaryPlan {
   kept: Task[]
-  edits: Array<{ task: Task; text: string }>
+  edits: Array<{ task: Task; text: string }> // text: the Task's whole new text
   adds: string[]
   removes: Task[]
 }
@@ -54,7 +63,8 @@ function lcs(a: string[], b: string[]): Array<[number, number]> {
  * in the same cleaned form, so saving an untouched summary writes nothing even when a task's text starts with a marker.
  */
 export function planSummary(shown: Task[], edited: string): SummaryPlan {
-  const before = shown.map((t) => asLine(t.text))
+  const asShown = (t: Task) => asLine(taskFirstLine(t.text))
+  const before = shown.map(asShown)
   const after = summaryLines(edited)
   const plan: SummaryPlan = { kept: [], edits: [], adds: [], removes: [] }
   const hunks: Array<{ dels: Task[]; ins: string[] }> = []
@@ -71,15 +81,20 @@ export function planSummary(shown: Task[], edited: string): SummaryPlan {
   for (const h of hunks) {
     h.ins = h.ins.filter((text) => {
       for (const g of hunks) {
-        const k = g.dels.findIndex((t) => asLine(t.text) === text)
+        const k = g.dels.findIndex((t) => asShown(t) === text)
         if (k >= 0) return plan.kept.push(...g.dels.splice(k, 1)), false
       }
       return true
     })
   }
-  for (const { dels, ins } of hunks) {
+  for (const { dels: all, ins } of hunks) {
+    // Unequal counts: which line became which is a guess. For a Task of several lines a wrong guess would put one Task's
+    // details under another's title, so it is not paired: it goes to tomorrow whole, and the new line is a new Task.
+    const unsure = all.length !== ins.length ? all.filter((t) => t.text.includes('\n')) : []
+    const dels = all.filter((t) => !unsure.includes(t))
+    plan.removes.push(...unsure)
     const paired = Math.min(dels.length, ins.length)
-    for (let k = 0; k < paired; k++) plan.edits.push({ task: dels[k], text: ins[k] })
+    for (let k = 0; k < paired; k++) plan.edits.push({ task: dels[k], text: withFirstLine(dels[k].text, ins[k]) })
     plan.removes.push(...dels.slice(paired))
     plan.adds.push(...ins.slice(paired))
   }
