@@ -6,7 +6,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { addDays } from '@/domain/harness'
 import { summaryText, type SummaryPlan } from '@/domain/summary'
-import { taskLabel, type Task, type TaskState } from '@/domain/tasks'
+import { checkTaskText, taskLabel, type Task, type TaskState } from '@/domain/tasks'
 import { syncSoon } from '@/sync'
 import type { Outcome } from './loop'
 import { addTask2, editTask2, previewSummary, saveSummary, setTaskState2 } from './loop2'
@@ -80,7 +80,13 @@ async function close(t: Task, label: string, state: TaskState, followUpOn: strin
   if (tapping.has(t.id)) return
   tapping.add(t.id)
   try {
-    if (await act(() => setTaskState2(t, state, followUpOn))) undo.value = { task: { ...t }, label }
+    // The tap also left the edit box, whose save ran first. Still open with text in it = that save was refused: closing the
+    // Task now would clear the reason and lose what was typed.
+    const save = async () => {
+      const unsaved = editingId.value === t.id && draft.value.trim() ? checkTaskText(draft.value) : null
+      return unsaved && !unsaved.ok ? { ok: false as const, error: `Your edit is not saved. ${unsaved.error}` } : setTaskState2(t, state, followUpOn)
+    }
+    if (await act(save)) undo.value = { task: { ...t }, label }
   } finally {
     tapping.delete(t.id)
   }
@@ -246,7 +252,7 @@ async function saveIt() {
     <div v-else data-test="daily-summary">
       <textarea v-model="summary" class="input mt-2 text-sm" rows="6" spellcheck="true" aria-label="Today's summary" data-test="daily-summary-text" @input="plan = null" />
       <ul v-if="plan" class="plan" data-test="daily-summary-plan">
-        <li v-for="e in plan.edits" :key="`e-${e.task.id}`">Edit: “{{ taskLabel(e.task.text) }}” → “{{ taskLabel(e.text) }}”</li>
+        <li v-for="e in plan.edits" :key="`e-${e.task.id}`">Edit: “{{ taskLabel(e.task.text) }}” → “{{ taskLabel(e.text) }}”{{ e.text.includes('\n') ? ' (its other lines stay)' : '' }}</li>
         <li v-for="(a, i) in plan.adds" :key="`a-${i}`">Add: “{{ a }}”</li>
         <li v-for="r in plan.removes" :key="`r-${r.id}`">Off today: “{{ taskLabel(r.text) }}” — moved to tomorrow, and you’ll be asked whether to drop it</li>
         <li v-if="!changesCount">No changes.</li>

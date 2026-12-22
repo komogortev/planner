@@ -60,6 +60,13 @@ describe('stripItems', () => {
 })
 
 describe('proposalLabel', () => {
+  it('says when a new text replaces a longer one (T1)', () => {
+    const long = task('t1', { text: 'Brief\ndetails' })
+    const note = ' This replaces the whole text, details included.'
+    expect(proposalLabel(prop('b', 9, { op: 'revise', text: 'X' }), [long])).toBe(`Change it: call it “X”?${note}`)
+    expect(proposalLabel(prop('m', 9, { op: 'merge', text: 'X' }), [task('t2'), long])).toBe(`Merge these into “X”?${note}`)
+    expect(proposalLabel(prop('d', 9, { op: 'revise', due: '2026-12-30' }), [long])).not.toContain('replaces')
+  })
   const t1 = task('t1', { text: 'Buy bulbs', due: '2026-10-14' })
   it('says what confirming would do, per op', () => {
     expect(proposalLabel(prop('a', 9), [t1])).toBe('Done? A note says: “did it”')

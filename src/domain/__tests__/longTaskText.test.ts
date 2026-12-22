@@ -132,6 +132,10 @@ describe('proposals about a long owner Task', () => {
     expect(out.proposals).toEqual([])
     expect(out.dropped).toEqual([{ reason: 'nothing-new', ref: 't3' }])
   })
+  it('its own long text sent back with a new date still proposes the date', () => {
+    const out = reply([long], { op: 'revise', taskId: 't1', text: BRIEF.replace(/\s+/g, ' '), due: '2026-12-30' })
+    expect(out.proposals.map((p) => [p.text, p.due])).toEqual([[null, '2026-12-30']])
+  })
   it('a create that repeats it joins it', () => {
     const t = mustAdd('t3', 'Buy bulbs\nfor the hall')
     const out = reply([t], { op: 'create', ref: null, text: 'buy bulbs for the hall.', sourceEntryIds: [NOTE], due: null })
@@ -175,6 +179,11 @@ describe('Edit summary: one line per Task', () => {
   it('an edited line changes the first line and keeps the rest', () => {
     const r = save(text.replace('hall', 'kitchen'))
     expect(r.ok && r.value.tasks.map((t) => [t.id, t.text])).toEqual([['t1', BRIEF.replace('hall', 'kitchen')]])
+  })
+  it('one line removed and the next reworded: no Task gets another one’s details', () => {
+    const two = [mustAdd('a', 'Brief A\ndetails of A'), mustAdd('b', 'Brief B\ndetails of B')]
+    const p = planSummary(two, 'Brief B2')
+    expect([p.edits, p.adds, p.removes.map((t) => t.id)]).toEqual([[], ['Brief B2'], ['a', 'b']])
   })
   it('a removed line carries the whole Task to tomorrow', () => {
     const r = save('Call Sam')

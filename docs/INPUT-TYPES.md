@@ -61,8 +61,13 @@ The two don't exclude each other, but they're different projects. Which one the 
   - **Send as issue does not exist for a Task.** The issue sheet has its own title and body fields, so there was no reader to change.
   - **Desktop readers, checked, not changed:** `commitments.py` puts the text on one line and cuts it at 170 characters; it
     also reads dates out of notes, never out of a Task's text. Notes-intake writes a one-line paraphrase.
-- **Known limits:** confirming a *revise* or a *merge* replaces the owner's long text with the model's 200 characters (as
-  before, on longer text). The run's prompt grows by up to 60 KB of plain Latin text (60 Tasks), against the 150 KB cap.
+- **Known limits:**
+  - **A device still on an older build** can put back what it holds. It never received a Task over 200 characters, so its Done
+    on that Task sends the previous short text (the long one stays in `record_revisions`). Rewording a multi-line Task there
+    flattens it, with no revision. So open the app on every device after the deploy, before writing long Tasks.
+  - **Two Tasks with the same first line** look the same in Edit summary, so removing one may carry the other to tomorrow.
+  - Confirming a *revise* or a *merge* replaces the owner's long text with the model's 200 characters; the strip says so.
+  - The run's prompt grows by up to 60 KB of plain Latin text (60 Tasks), against the 150 KB cap.
 - **Owner validates:** paste a multi-line brief as a Task on the phone; it shows whole on the PC; the Morning run reads
   it.
 

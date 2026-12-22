@@ -285,11 +285,13 @@ export function applyHarness2(output: HarnessOutput2, run: RunScope2, data: Harn
       case 'revise': {
         const t = promptTask(op.taskId)
         if (!t) break
-        const newText = op.text === null ? null : text(op.text, t.id)
-        if (op.text !== null && newText === null) break
+        // The Task's own words back (on one line, whatever their length) are no new text, and must not cost the date beside them.
+        const same = op.text === null || (isWellFormed(op.text) && oneLine(op.text) === oneLine(t.text))
+        const newText = same ? null : text(op.text!, t.id)
+        if (!same && newText === null) break
         const d = due(op.due, t.id)
         if (d === undefined) break
-        const textChanges = newText !== null && newText !== oneLine(t.text) // the owner's lines on one line are not a new text
+        const textChanges = newText !== null
         const dueChanges = d !== null && d !== t.due
         if (!textChanges && !dueChanges) {
           drop('nothing-new', t.id)

@@ -87,7 +87,12 @@ export function planSummary(shown: Task[], edited: string): SummaryPlan {
       return true
     })
   }
-  for (const { dels, ins } of hunks) {
+  for (const { dels: all, ins } of hunks) {
+    // Unequal counts: which line became which is a guess. For a Task of several lines a wrong guess would put one Task's
+    // details under another's title, so it is not paired: it goes to tomorrow whole, and the new line is a new Task.
+    const unsure = all.length !== ins.length ? all.filter((t) => t.text.includes('\n')) : []
+    const dels = all.filter((t) => !unsure.includes(t))
+    plan.removes.push(...unsure)
     const paired = Math.min(dels.length, ins.length)
     for (let k = 0; k < paired; k++) plan.edits.push({ task: dels[k], text: withFirstLine(dels[k].text, ins[k]) })
     plan.removes.push(...dels.slice(paired))
