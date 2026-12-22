@@ -30,7 +30,7 @@
 | # | Item | Mark | Owner validates |
 |---|---|---|---|
 | 2.0 | Design doc: which types (pictures, long multi-line text; the owner names any others), storage (D1 rows vs Cloudflare R2), sync, export, what reaches the model, size caps | DECIDE | Answers the doc's questions |
-| 2.1 | **Built 2026-12-22, PR open, not deployed.** Long multi-line text (b41e07d2): every reader and writer of the 200-character limit, a new cap, multi-line input | AUTO + DEPLOY | Paste a multi-line brief on the phone; it survives sync to a second device |
+| 2.1 | Long multi-line text (b41e07d2): every reader and writer of the 200-character limit, a new cap, multi-line input | AUTO + DEPLOY | Paste a multi-line brief on the phone; it survives sync to a second device |
 | 2.2 | Pictures in a note: paste, pick or shoot; stored, synced, shown, exported | AUTO + DEPLOY; OWNER turns on R2 if the design picks it (a Cloudflare account setting) | Add a picture on the phone, see it on the PC; the local export carries it |
 | 2.3 | Further types the design names | AUTO + DEPLOY, one slice each | Per slice |
 
