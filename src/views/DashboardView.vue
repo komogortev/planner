@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import DailyCard from '@/harness/DailyCard.vue'
+import CommitmentsCard from '@/harness/CommitmentsCard.vue'
 import SummaryCard from '@/harness/SummaryCard.vue'
 import QuestionsStrip from '@/harness/QuestionsStrip.vue'
 import { useLoop2 } from '@/harness/useLoop2'
@@ -12,7 +13,7 @@ import { pendingSummary } from '@/harness/summaryRun'
 // Dashboard v2 (HW-HARNESS §11, S3 v2 slice S3): Daily on top (today's Tasks, editable summary, Coming up), the optional
 // written summary and the notes (input history) in their own scroll box, and the questions strip docked at the bottom
 // (calibration 2026-10-12). One live subscription feeds the strip and Today. Each card is a system widget shown only while
-// active (D-107…D-110, Widgets page; per account): Today on by default, Summary and Notes off. The strip is not a widget.
+// active (D-107…D-110, Widgets page; per account): Today on by default, the others off. The strip is not a widget.
 //
 // The strip sits over the bottom of the cards' box, which is measured: while it shows, the box ends at the strip's bottom
 // edge and pads by its height, so the last card stops at the strip's top and anything scrolling past is hidden by the
@@ -34,6 +35,7 @@ onBeforeUnmount(() => ro?.disconnect())
   <div class="dash max-w-2xl mx-auto w-full px-4">
     <div class="cards" :class="{ 'cards-docked': stripH > 0 }" :style="{ '--strip-h': `${stripH}px` }" data-test="dashboard-cards">
       <DailyCard v-if="isActive('system-today')" :loop="loop" />
+      <CommitmentsCard v-if="isActive('system-commitments')" :loop="loop" />
       <!-- A Summary run still waiting keeps its card (switched off on another device): unmounting would abort the call. -->
       <SummaryCard v-if="isActive('system-summary') || pendingSummary() !== null" />
       <NotesDialog v-if="isActive('system-notes')" :now="loop.now.value" />
