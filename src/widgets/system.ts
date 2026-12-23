@@ -18,11 +18,12 @@ export interface SystemWidget {
 /** Dashboard order. Ids are fixed forever: they are the record ids every device shares. */
 export const SYSTEM_WIDGETS: readonly SystemWidget[] = [
   { id: 'system-today', name: 'Today', description: "Today's open Tasks, overdue ones with their date. Done, moved and dropped ones leave the list.", defaultActive: true },
+  { id: 'system-commitments', name: 'Commitments', description: 'Every open Task, soonest first: overdue, today, the next 7 days, later, and those with no date.', defaultActive: false },
   { id: 'system-summary', name: 'Summary', description: 'Your day in four lists (done, moved, still open, dropped) and, on request, a short evening brief written by your model.', defaultActive: false },
   { id: 'system-notes', name: 'Notes', description: 'Everything you captured, newest first. The source archive behind your Tasks.', defaultActive: false },
 ]
 
-export type SystemWidgetId = 'system-today' | 'system-summary' | 'system-notes'
+export type SystemWidgetId = 'system-today' | 'system-commitments' | 'system-summary' | 'system-notes'
 
 /** A widget row as the device holds it (`deletedAt` included, sync fields ignored). */
 export type HeldWidget = Pick<WidgetRecord, 'id' | 'active'> & { deletedAt?: string | null }

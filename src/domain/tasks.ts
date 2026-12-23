@@ -129,6 +129,35 @@ export function upcomingTasks(tasks: Task[], today: string, timeZone: string, da
     .map((x) => x.t)
 }
 
+/** The date a commitment is kept by: its deadline, else the day it was carried to. Null = no date. Unlike `dayOf`, a carry
+ *  never hides a deadline, and the creation day is not a date the owner set. A carry whose day has passed is for today: only
+ *  a deadline can be overdue. */
+export function commitmentDate(task: Task, today: string): string | null {
+  if (task.due !== null || task.followUpOn === null) return task.due
+  return task.followUpOn < today ? today : task.followUpOn
+}
+
+export type CommitmentGroupId = 'overdue' | 'today' | 'week' | 'later' | 'undated'
+export interface CommitmentGroup {
+  id: CommitmentGroupId
+  tasks: Task[]
+}
+
+/**
+ * Commitments = every open Task, soonest first, whatever its distance (Today stops at today). Each Task is in exactly one
+ * group; empty groups are left out. `week` is the next `COMING_UP_DAYS` days after today. Within a group: date, then
+ * creation, then id.
+ */
+export function commitmentGroups(tasks: Task[], today: string): CommitmentGroup[] {
+  const last = addDays(today, COMING_UP_DAYS)
+  const groupOf = (d: string | null): CommitmentGroupId => (d === null ? 'undated' : d < today ? 'overdue' : d === today ? 'today' : d <= last ? 'week' : 'later')
+  const key = (t: Task) => `${commitmentDate(t, today) ?? ''}|${t.createdAt}|${t.id}`
+  const open = tasks.filter((t) => t.state === 'open').sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0))
+  return (['overdue', 'today', 'week', 'later', 'undated'] as const)
+    .map((id) => ({ id, tasks: open.filter((t) => groupOf(commitmentDate(t, today)) === id) }))
+    .filter((g) => g.tasks.length > 0)
+}
+
 // ── The owner's edits: each returns the row to write ───────────────────────────────────────────────────────────────
 
 const checkDue = (due: string | null): Result<string | null> =>
